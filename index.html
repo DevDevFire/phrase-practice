@@ -113,7 +113,9 @@
     background:var(--line-soft); pointer-events:none}
   .ab-row{height:34px; cursor:pointer}
   .ab-bar{position:absolute; top:8px; height:18px; background:var(--accent-soft);
-    border:1px solid var(--accent); border-radius:3px; z-index:2}
+    border:1px solid var(--accent); border-radius:3px; z-index:2;
+    cursor:grab; touch-action:none}
+  .ab-bar:active{cursor:grabbing}
   .ab-bar.draft{border-style:dashed; background:#eef3fa}
   .ab-handle{position:absolute; top:-3px; width:16px; height:22px; z-index:4;
     background:#fff; border:1px solid var(--accent); border-radius:3px;
@@ -123,8 +125,9 @@
   .ab-handle.b{right:-8px}
   .blocks-row{min-height:52px; cursor:pointer}
   .block{position:absolute; height:42px; border:1px solid; border-radius:4px;
-    padding:3px 8px; overflow:hidden; cursor:pointer; z-index:2;
+    padding:3px 8px; overflow:hidden; cursor:grab; z-index:2;
     font-size:12px; line-height:1.35; touch-action:none}
+  .block:active{cursor:grabbing}
   .block .bname{font-weight:600; white-space:nowrap; overflow:hidden;
     text-overflow:ellipsis}
   .block .bmeta{white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
@@ -135,7 +138,9 @@
   .block .edge.l{left:0}
   .block .edge.r{right:0}
   .playhead{position:absolute; top:0; bottom:0; width:2px; background:#222;
-    z-index:6; pointer-events:none}
+    z-index:6; cursor:ew-resize; touch-action:none}
+  .playhead::after{content:""; position:absolute; top:0; bottom:0;
+    left:-8px; width:18px}
   .playhead::before{content:""; position:absolute; top:0; left:-5px;
     border:6px solid transparent; border-top:8px solid #222; border-bottom:0}
   .tl-wrap{position:relative}
@@ -301,7 +306,7 @@
         style="width:auto;padding:5px 10px">終了位置 +0.1秒</button>
       <button id="saveBtn" class="primary" type="button">＋ この区間を保存</button>
     </div>
-    <p class="tl-note">ブロックをクリックで選択。ブロック以外をクリックまたはEscで選択解除。選択してDeleteキーで削除。</p>
+    <p class="tl-note">再生バーとループ区間はドラッグで移動。ブロックをクリックで選択。ブロック以外をクリックまたはEscで選択解除。選択してDeleteキーで削除。スペースキーで再生／一時停止。</p>
     <div class="timeline" id="timeline">
       <div class="tl-wrap" id="tlWrap">
         <div class="ruler" id="ruler"></div>
@@ -823,6 +828,15 @@ function setIntervalPoint(which, t) {
   persist();
   renderInterval();
 }
+function moveInterval(iv, newStart) {
+  const len = iv.end - iv.start;
+  const dur = state.duration || iv.end;
+  const start = clamp(round1(newStart), 0, Math.max(0, dur - len));
+  iv.start = start;
+  iv.end = round1(start + len);
+  persist();
+  renderInterval();
+}
 function nudge(which, delta) {
   const iv = currentInterval();
   setIntervalPoint(which, iv[which] + delta);
@@ -952,14 +966,64 @@ function timeAtClientX(clientX) {
   const ratio = clamp((clientX - rect.left) / rect.width, 0, 1);
   return ratio * (state.duration || 0);
 }
-/* ブロック以外（ルーラー・空き部分）クリック: 選択解除＋再生位置移動 */
+/* ブロック以外（ルーラー・空き部分）: 選択解除＋再生位置移動（ドラッグでスクラブ） */
 for (const rowId of ["ruler", "abRow", "blocksRow"]) {
   $(rowId).addEventListener("pointerdown", (e) => {
-    if (e.target.closest(".block") || e.target.closest(".ab-handle")) return;
+    if (e.target.closest(".block") || e.target.closest(".ab-handle") ||
+        e.target.closest(".ab-bar")) return;
+    e.preventDefault();
     deselect();
     seek(timeAtClientX(e.clientX));
+    const el = $(rowId);
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    const move = (ev) => seek(timeAtClientX(ev.clientX));
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
   });
 }
+/* 再生バーをつまんでドラッグ */
+$("playhead").addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const el = $("playhead");
+  try { el.setPointerCapture(e.pointerId); } catch (err) {}
+  seek(timeAtClientX(e.clientX));
+  const move = (ev) => seek(timeAtClientX(ev.clientX));
+  const up = () => {
+    el.removeEventListener("pointermove", move);
+    el.removeEventListener("pointerup", up);
+    el.removeEventListener("pointercancel", up);
+  };
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+});
+/* ループ区間（A/Bバー）をつかんで左右に移動 */
+$("abBar").addEventListener("pointerdown", (e) => {
+  if (e.target.closest(".ab-handle")) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const el = $("abBar");
+  const iv = currentInterval();
+  const grabOffset = timeAtClientX(e.clientX) - iv.start;
+  try { el.setPointerCapture(e.pointerId); } catch (err) {}
+  const move = (ev) => moveInterval(currentInterval(),
+    timeAtClientX(ev.clientX) - grabOffset);
+  const up = () => {
+    el.removeEventListener("pointermove", move);
+    el.removeEventListener("pointerup", up);
+    el.removeEventListener("pointercancel", up);
+  };
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+});
 /* A/Bドラッグ */
 function dragHandle(el, which) {
   el.addEventListener("pointerdown", (e) => {
@@ -989,22 +1053,35 @@ $("blocksRow").addEventListener("pointerdown", (e) => {
   const edge = e.target.closest(".edge");
   if (!edge) {
     selectSegment(id); /* 再生は開始しない */
+    /* そのままドラッグすれば区間ごと左右に移動 */
+    e.preventDefault();
+    const seg = segments().find((x) => x.id === id);
+    if (!seg) return;
+    const grabOffset = timeAtClientX(e.clientX) - seg.start;
+    const move = (ev) => moveInterval(seg,
+      timeAtClientX(ev.clientX) - grabOffset);
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
     return;
   }
   const which = edge.dataset.edge;
   if (state.selectedId !== id) selectSegment(id);
   e.preventDefault();
-  const target = edge;
-  try { target.setPointerCapture(e.pointerId); } catch (err) {}
   const move = (ev) => setIntervalPoint(which, timeAtClientX(ev.clientX));
   const up = () => {
-    target.removeEventListener("pointermove", move);
-    target.removeEventListener("pointerup", up);
-    target.removeEventListener("pointercancel", up);
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
   };
-  target.addEventListener("pointermove", move);
-  target.addEventListener("pointerup", up);
-  target.addEventListener("pointercancel", up);
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
 });
 
 /* ===== 動画リサイズ（見えないドラッグ領域） ===== */
@@ -1204,6 +1281,13 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (inField) return;
+  if (e.code === "Space" && !e.repeat &&
+      !document.querySelector("dialog[open]")) {
+    e.preventDefault(); /* ボタンのクリック発火やスクロールを止める */
+    if (state.playing || state.gapWaiting) pause();
+    else play();
+    return;
+  }
   if ((e.key === "Delete" || e.key === "Backspace") && state.selectedId) {
     e.preventDefault();
     deleteSegment(state.selectedId);
