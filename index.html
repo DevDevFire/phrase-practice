@@ -593,9 +593,11 @@ function nearestAvailable(rate) {
 }
 function applyRate() {
   const want = requestedRate();
-  const actual = nearestAvailable(want);
-  state.actualRate = actual;
-  if (state.playerReady) state.player.setPlaybackRate(actual);
+  // 対応速度一覧に丸めず、設定値をそのまま渡す。
+  // YouTubeアプリでは0.05刻みの調節ができるため、埋め込みでも
+  // 一覧にない値（0.95など）が受け付けられる可能性がある。
+  // 実際に適用された速度は onPlaybackRateChange で受け取って表示する。
+  if (state.playerReady) state.player.setPlaybackRate(want);
   renderSpeed();
 }
 function setRate(rate) {
@@ -608,7 +610,7 @@ function renderSpeed() {
   const want = requestedRate();
   $("speedRange").value = want;
   $("speedVal").textContent = want.toFixed(2) + "倍";
-  const actual = nearestAvailable(want);
+  const actual = state.actualRate;
   $("rateNote").textContent =
     Math.abs(actual - want) > 0.001
       ? "（YouTubeの仕様で実際は" + actual.toFixed(2) + "倍）" : "";
