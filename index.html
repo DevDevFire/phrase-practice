@@ -363,7 +363,6 @@
 <script>
 "use strict";
 /* ===== 状態 ===== */
-const DEFAULT_VIDEO = "kiXxFR47zhM";
 const LS_KEY = "phrasePractice.v1";
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -390,7 +389,7 @@ function loadStore() {
       if (p && typeof p === "object") return p;
     }
   } catch (e) { /* localStorageが使えない環境ではメモリのみ */ }
-  return { lastVideoId: DEFAULT_VIDEO, videos: {} };
+  return { lastVideoId: null, videos: {} };
 }
 function saveStore() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) {}
@@ -412,7 +411,7 @@ function videoData(id) {
 }
 
 const state = {
-  videoId: store.lastVideoId || DEFAULT_VIDEO,
+  videoId: null, /* 起動時は空。前回の動画も自動では開かない */
   player: null,
   playerReady: false,
   duration: 0,
@@ -427,7 +426,9 @@ const state = {
   undo: null,
   toastTimer: null
 };
-const data = () => videoData(state.videoId);
+const EMPTY_DATA = { segments: [], draft: { start: 0, end: 10, rate: 1 },
+  settings: { gap: 0, ladderOn: false, ladderStep: 0.02, ladderCap: 1 }, loopOn: true };
+const data = () => state.videoId ? videoData(state.videoId) : EMPTY_DATA;
 const segments = () => data().segments;
 const selectedSegment = () =>
   segments().find((s) => s.id === state.selectedId) || null;
@@ -505,7 +506,6 @@ function renderPlayButton() {
 
 window.onYouTubeIframeAPIReady = function () {
   state.player = new YT.Player("player", {
-    videoId: state.videoId,
     playerVars: {
       playsinline: 1, rel: 0, modestbranding: 1,
       origin: location.origin
@@ -561,6 +561,7 @@ function refreshVideoMeta() {
 }
 function renderStatus() {
   const el = $("playerStatus");
+  if (!state.videoId) { el.textContent = "動画が開かれていません"; return; }
   if (!state.playerReady) { el.textContent = "読み込み中"; return; }
   el.textContent = state.gapWaiting ? "ループ間隔中"
     : state.playing ? "再生中" : "一時停止中";
@@ -572,7 +573,7 @@ function seek(t) {
   if (state.playerReady) state.player.seekTo(t, true);
   renderTime();
 }
-function play() { if (state.playerReady) state.player.playVideo(); }
+function play() { if (state.playerReady && state.videoId) state.player.playVideo(); }
 function pause() {
   state.gapWaiting = false;
   if (gapTimer) { clearTimeout(gapTimer); gapTimer = null; }
@@ -1110,6 +1111,7 @@ function openVideo(id) {
   }
   applyRate();
   renderAll();
+  renderStatus();
 }
 $("openVideoBtn").addEventListener("click", () => {
   $("urlError").textContent = "";
@@ -1214,7 +1216,6 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ===== 初期化 ===== */
-videoData(state.videoId);
 applyPlayerWidth();
 renderAll();
 </script>
