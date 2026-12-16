@@ -90,7 +90,10 @@
   #speedRange{flex:1 1 160px; min-width:120px}
   .step-btn{width:34px; padding:5px 0; text-align:center; touch-action:none;
     user-select:none; -webkit-user-select:none}
-  .rate-note{color:var(--muted); font-size:12px}
+  #speedVal{display:inline-block; width:52px}
+  .rate-note{color:var(--muted); font-size:12px; display:inline-block;
+    width:196px; white-space:nowrap; overflow:hidden}
+  #ladderNote{width:150px}
   .loop-info{color:var(--muted)}
   label.check{display:inline-flex; align-items:center; gap:5px; cursor:pointer}
 
@@ -133,6 +136,8 @@
   .block .bmeta{white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     opacity:.85}
   .block.selected{border-width:3px; border-color:#222 !important; z-index:3}
+  .block.narrow{padding:3px 2px}
+  .block.narrow .bname,.block.narrow .bmeta{display:none}
   .block .edge{position:absolute; top:0; width:12px; height:100%;
     cursor:ew-resize; touch-action:none; z-index:4}
   .block .edge.l{left:0}
@@ -531,6 +536,7 @@ window.onYouTubeIframeAPIReady = function () {
 
 function onPlayerReady() {
   state.playerReady = true;
+  try { state.player.setVolume(50); } catch (e) {} /* 初期音量は中間 */
   refreshVideoMeta();
   applyRate();
   renderAll();
@@ -714,7 +720,9 @@ function renderTimeline() {
     el.className = "block" + (seg.id === state.selectedId ? " selected" : "");
     el.dataset.id = seg.id;
     el.style.left = x(seg.start) + "px";
-    el.style.width = Math.max(26, x(seg.end) - x(seg.start)) + "px";
+    const bw = x(seg.end) - x(seg.start);
+    el.style.width = Math.max(14, bw) + "px";
+    if (bw < 72) el.classList.add("narrow"); /* 短い区間は文字を出さない */
     el.style.top = 6 + lane * 48 + "px";
     el.style.background = seg.id === state.selectedId ? bd : bg;
     el.style.borderColor = bd;
